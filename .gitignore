@@ -1,0 +1,5 @@
+Scripts/ink_voice.tsv
+InkCompanion.backup/
+Runtime/
+*.log
+*.zip

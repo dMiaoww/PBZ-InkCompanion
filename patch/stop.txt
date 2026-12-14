@@ -1,0 +1,2 @@
+        -- InkCompanion v0.1.0 stop
+        stop('inkTalk', arenaSupport.inkTalk, restoreNative)

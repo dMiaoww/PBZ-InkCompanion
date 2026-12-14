@@ -1,0 +1,30 @@
+-- InkCompanion v0.1.0 start
+do
+    local loaded, value = pcall(function()
+        return require('ink_bridge').new({
+            path = Config.RuntimePath, log = log, keys = keyPoll,
+            world = GetCurrentWorld, controller = GetRealPlayerController,
+            player = GetPlayerPawn, clock = GameSeconds,
+            hp = GetHP, maxHP = GetMaxHP, position = GetLocation,
+            session = function() return runtimeSession:status() end,
+            queue = function(fn) return panelRuntime:queueAction(fn, 'ink_call') end,
+            members = function() return arena:members() end,
+            summon = function(path)
+                if panelRuntime.summonPending or panelRuntime.summonQueue.enabled then
+                    return {ok=false, message='请先结束其他召唤并关闭排队模式。'}
+                end
+                return arena:spawn(path, 'companion', 1, true)
+            end,
+            recall = function(actor) return companions:recall(actor) end,
+            owned = function(actor) return arena:ownsDirectCompanion(actor) end,
+            companion = function(actor) return arenaSupport.companionManager:lookup(actor) end,
+            target = function(actor) return companionTargets:inspect(actor) end,
+            blocked = function()
+                return freeCamera:isFrozen() or freeCamera:isActive() or arenaSupport.gamePaused()
+                    or (arenaSupport.teleport and arenaSupport.teleport:relocating()) or false
+            end
+        })
+    end)
+    if loaded then arenaSupport.inkTalk = value
+    else log('[Ink] 扩展未启动，保留原随从功能。' .. tostring(value)) end
+end
