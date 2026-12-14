@@ -1,5 +1,6 @@
--- 只接收数值、字符串和坐标副本，不持有引擎对象。所有距离均以米计。
+-- 只保留普通 Lua 数据，不持有引擎对象或读取回调。所有距离均以米计。
 local Lines = require('ink_lines')
+local History = require('ink_history')
 local M = {}
 
 local function distance(a,b)
@@ -36,6 +37,7 @@ function M.new(cfg, seed)
     function self:reset() state = nil end
     function self:suspend()
         if state then
+            state.suspended=true
             state.pos, state.lastHP = nil, nil
             state.farSince, state.called, state.pending, state.running = nil, nil, nil, 0
             state.trail, state.length = {}, 0
@@ -56,6 +58,13 @@ function M.new(cfg, seed)
         local s = state
         local dt = t - s.time
         s.time = t
+        -- 过场期间不采样。恢复后仍给转阶段和结算留足时间。
+        if s.suspended and s.before then
+            if s.lastFight then s.lastFight=s.lastFight+dt end
+            if s.after then s.afterLimit=s.afterLimit+dt end
+            if s.retryAt then s.retryAt=s.retryAt+dt end
+        end
+        s.suspended=nil
         local function say(kind,custom)
             s.said = t
             s.greet = false
@@ -88,21 +97,29 @@ function M.new(cfg, seed)
         end
         s.pos = x.pos
 
-        -- 目标消失可能只是换阶段。脱战至少 9 秒才收尾，也不声称击杀。
+        -- 目标消失可能只是换阶段。入战取一次基线，脱战至少 9 秒后再检查战绩。
         if x.combat then
-            if not s.lastFight then s.enter=t; s.opened=false; s.boss=false; s.late=false; s.after=nil end
+            if not s.lastFight then
+                s.enter=t; s.opened=false; s.boss=false; s.late=false
+                s.after,s.bossSpoke,s.before,s.bossId,s.retryAt=nil,nil,nil,nil,nil
+            end
             s.lastFight=t
             s.greet, s.pending, s.farSince, s.called = false,nil,nil,nil
             s.ambient=math.max(s.ambient,t+24)
             s.still=t
             if x.boss then
-                if not s.boss then s.bossStart=t end
+                if not s.boss then
+                    s.bossStart=t
+                    if x.bossId and x.records then s.before=x.records('enter',x.bossId) end
+                end
+                s.bossId=x.bossId
                 s.boss=true
             end
         elseif s.lastFight and t-s.lastFight>=9 then
-            if s.boss and s.lastFight-s.enter>=3 and t-s.lastFight<16 then s.after=t end
+            if s.boss and t-s.lastFight<16 and (s.before or s.lastFight-s.enter>=3) then s.after=t end
             s.lastFight,s.boss,s.enter,s.afterLimit=nil,nil,nil,t+4
             s.still=t
+            if not s.after then s.before=nil end
         end
 
         local lost=x.hp and s.lastHP and s.lastHP-x.hp or 0
@@ -140,7 +157,7 @@ function M.new(cfg, seed)
             if not x.combat or t-s.said<5.5 then return end
             if x.boss and not s.bossSpoke and t-s.bossStart<=10 and t-s.bossAt>=35 then
                 s.bossSpoke,s.opened,s.bossAt=true,true,t
-                return say(x.focus and 'focus' or 'boss')
+                return say(History.opening(s.before,x.bossId) or (x.focus and 'focus' or 'boss'))
             end
             if x.petHP and x.petHP<=.25 and not s.petHurt and t-s.hurtAt>45 then
                 s.petHurt,s.hurtAt=true,t
@@ -157,9 +174,21 @@ function M.new(cfg, seed)
             return
         end
         s.bossSpoke=nil
-        if s.after then
-            s.after=nil
-            if t<=s.afterLimit and t-s.said>=7 then return say('after') end
+        if s.after and t>s.afterLimit then s.after,s.before=nil,nil end
+        if s.after and t-s.said>=7 then
+            local result
+            if s.before and s.bossId and x.records then
+                if s.retryAt and t<s.retryAt then return end
+                local now=x.records('exit',s.bossId)
+                result=History.outcome(s.before,now,s.bossId)
+                -- 结算有时晚于脱战。至多补查一次，期间再次交战会丢弃旧基线。
+                if not result and not s.retryAt and now and now.key==s.before.key and t+2<=s.afterLimit then
+                    s.retryAt=t+2
+                    return
+                end
+            end
+            s.after,s.before=nil,nil
+            return say(result or 'after')
         end
         if s.greet and t-s.joined>=1 then return say('hello') end
         if s.pending and t<=s.pending then return end

@@ -6,6 +6,8 @@ local function check(name,cond)
     count=count+1
     print(('PASS %02d  %s'):format(count,name))
 end
+dofile('tests/records.lua')(check)
+dofile('tests/history.lua')(check)
 local lines=require('ink_lines')
 local lineCount,unique=0,{}
 for event,values in pairs(lines) do
@@ -249,6 +251,85 @@ check('different follower is silent',#mail==k)
 members[1].class_path=require('escorts').of('/Game/RenewalContent/Actors/Mobs/Normal/BP_Monster_DogTamer.BP_Monster_DogTamer_C')[1].path
 advance(.5)
 check('matched companion returns',widget.visible and lastLine()~='')
+
+-- Use the real bridge, class lookup, subsystem calls, FString wrapper and caption/TTS output.
+local previousFind=StaticFindObject
+local save,game,cls=obj(),obj(),obj()
+local reads,document,broken=0,nil,false
+local cfg=require('ink_settings')
+function target:GetClass() return cls end
+function cls:GetFName() return {ToString=function()return 'BP_Monster_Example_C' end} end
+function game:GetCycleCount()return 1 end
+function game:GetDifficultModeByte()return 3 end
+function save:SaveJsonObjectToString()
+    reads=reads+1
+    if broken then error('DO-NOT-LOG') end
+    return {ToString=function() return document end}
+end
+function StaticFindObject(path)
+    local lib=previousFind(path)
+    lib.path=path
+    function lib:GetGameInstanceSubsystem(w,c)
+        assert(w==world and c.path=='/Script/ProjectPBZ.PBZSaveLoadSubsystem')
+        return save
+    end
+    local original=lib.GetWorldSubsystem
+    function lib:GetWorldSubsystem(w,c)
+        if w==world and c.path=='/Script/ProjectPBZ.PBZGameSystem' then return game end
+        return original(self,w,c)
+    end
+    return lib
+end
+local function setRecord(a,k,b)
+    document=('{"Private":"DO-NOT-LOG","BossRecord":{"BP_Monster_Example":{"Records":{"1_3":{"AttemptCount":%d,"KillCount":%d,"BestTimeMs":%d},"0_3":{"AttemptCount":4}}}}}'):format(a,k,b)
+end
+local function engage()
+    session=session..'x'
+    player.BP_PBZHatredManagerComponent.HatredList={target}
+    due.enemy=target
+    advance(1)
+end
+local function disengage()
+    player.BP_PBZHatredManagerComponent.HatredList={}
+    due.enemy=nil
+    advance(9)
+end
+cfg.debug=true
+setRecord(20,0,0)
+engage()
+check('real bridge selects current cycle/level and plays supportive caption',reads==1 and hasLine('standBy') and block.value=='阿墨　'..lastLine())
+advance(4);setRecord(21,1,62000);disengage()
+check('real bridge confirms hard-won kill through TTS and HUD',reads==2 and hasLine('hardWon') and block.value=='阿墨　'..lastLine())
+engage();advance(4);setRecord(22,2,55500);disengage()
+check('real bridge recognizes rematch and personal best',reads==4 and hasLine('rematch') and hasLine('faster'))
+broken=true;engage()
+check('unavailable native function leaves original focus line',reads==5 and logs[#logs]:find('[Ink] focus |',1,true))
+cfg.bossHistory=false;engage();advance(4);disengage()
+check('setting disables all snapshot calls',reads==5 and logs[#logs]:find('[Ink] after |',1,true))
+check('debug contains compact stats only',table.concat(logs):find('attempts=20 kills=0',1,true)
+    and not table.concat(logs):find('DO-NOT-LOG',1,true))
+-- A fallback global search must never read from a different game instance.
+local lookup=StaticFindObject
+local instance=obj()
+world.OwningGameInstance=instance
+save.outer=obj()
+game.outer=world
+function StaticFindObject(path)
+    if path=='/Script/Engine.Default__SubsystemBlueprintLibrary' then return nil end
+    return lookup(path)
+end
+function FindFirstOf(name)
+    if name=='PBZSaveLoadSubsystem' then return save end
+    if name=='PBZGameSystem' then return game end
+end
+broken=false
+local records=require('ink_records')
+check('stale game instance rejected before reading',records.read(world)==nil and reads==5)
+save.outer=instance
+local fallback=records.read(world)
+check('validated fallback finds live subsystems',fallback and fallback.key=='1_3' and reads==6)
+StaticFindObject=lookup
+cfg.debug=false;cfg.bossHistory=true
 stop()
 check('unload cleanup',support.inkTalk.alive==false and lastLine()=='' and not widget.visible)
 io.open=open

@@ -72,7 +72,7 @@ function Add-Hooks([string]$Text) {
         $at = $hits[0].Index + $hits[0].Length
         $nl = if ($Text[$at] -eq "`r") { "`r`n" } else { "`n" }
         $chunk = [IO.File]::ReadAllText("$PSScriptRoot\patch\$name.txt", $utf8).Trim([char[]]"`r`n")
-        if (-not $chunk.Contains("-- InkCompanion v0.1.0 $name")) { throw "片段缺失或损坏  $name.txt" }
+        if (-not $chunk.Contains("-- InkCompanion v0.2.0 $name")) { throw "片段缺失或损坏  $name.txt" }
         $Text = $Text.Insert($at, $nl + ($chunk -replace '\r?\n', $nl))
     }
     return $Text
@@ -80,7 +80,7 @@ function Add-Hooks([string]$Text) {
 
 # Only touch files that this package can add. Leave edited files and unrelated files alone.
 function Get-FileList {
-    foreach ($name in @('ink_bridge','ink_settings','ink_hud','ink_mind','ink_lines')) {
+    foreach ($name in @('ink_bridge','ink_settings','ink_hud','ink_mind','ink_lines','ink_records','ink_history')) {
         "Scripts\$name.lua"
     }
     foreach ($name in @('InkVoice.ps1','StartVoice.cmd','README.txt')) { "Voice\$name" }

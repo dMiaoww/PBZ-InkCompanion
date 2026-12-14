@@ -1,4 +1,4 @@
--- InkCompanion v0.1.0 start
+-- InkCompanion v0.2.0 start
 do
     local loaded, value = pcall(function()
         return require('ink_bridge').new({

@@ -1,2 +1,2 @@
-        -- InkCompanion v0.1.0 stop
+        -- InkCompanion v0.2.0 stop
         stop('inkTalk', arenaSupport.inkTalk, restoreNative)

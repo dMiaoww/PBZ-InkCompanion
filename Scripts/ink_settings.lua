@@ -8,7 +8,8 @@ return {
     ambientMin = 65,           -- 随机闲聊间隔下限，单位为游戏秒
     ambientMax = 105,          -- 随机闲聊间隔上限
     lowHealth = 0.30,          -- 玩家生命比例提醒线
+    bossHistory = true,        -- 按本周目、本难度的 Boss 战绩选台词。false 关闭战绩读取
     font = 26,                 -- 字号，宽度不够时会自动缩小
     height = 0.76,             -- 字幕中心距屏幕顶端的比例
-    debug = false,             -- true 会把敌人类型变化写到 PhantomGladiator 运行日志
+    debug = false,             -- true 记录敌人类型、Boss ID、战绩读数或失败原因，无原始存档
 }

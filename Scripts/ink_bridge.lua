@@ -1,7 +1,8 @@
--- 影随 · 阿墨 0.1.0。使用 PhantomGladiator 的游戏线程轮询、按键和随从接口。
+-- 影随 · 阿墨 0.2.0。使用 PhantomGladiator 的游戏线程轮询、按键和随从接口。
 -- 参照其 companion.lua、companion_target.lua 及 main.lua。MIT 声明见随包许可证。
 local U = require('ue_observe')
 local Mind = require('ink_mind')
+local Records = require('ink_records')
 local Hud = require('ink_hud')
 local settings = require('ink_settings')
 local Bridge = {}
@@ -45,7 +46,7 @@ local function combatState(env,world,player,pet,friends)
     local selected=read(env.target,pet)
     local target=U.key(selected)
     local seen, playerList={},{}
-    local combat,boss,bossHP,focus=false,false,nil,false
+    local combat,boss,bossHP,focus,actor=false,false,nil,false,nil
     local function consider(enemy,fromPlayer)
         local key=U.key(enemy)
         if not key or friends[key] then return end
@@ -57,6 +58,7 @@ local function combatState(env,world,player,pet,friends)
         combat=true
         if (not boss or key==target) and isBoss(enemy) then
             boss=true
+            actor=enemy
             focus=key==target and playerList[key]==true
             bossHP=ratio(hp,read(env.maxHP,enemy))
         end
@@ -67,7 +69,7 @@ local function combatState(env,world,player,pet,friends)
         for _,enemy in ipairs(enemies) do consider(enemy,actor==player) end
     end
     if target then consider(selected,false) end
-    return combat,boss,bossHP,focus
+    return combat,boss,bossHP,focus,actor
 end
 
 function Bridge.new(env)
@@ -80,6 +82,19 @@ function Bridge.new(env)
     local serial=0
     local prefix=tostring(os.time())..'-'..tostring({}):gsub('[^%w]','')
     local current,untilTime,voiceActive,scene,sceneWorld,nextSearch,mode
+    local function snapshot(stage,id)
+        local ok,data,reason=pcall(function() return Records.read(env.world()) end)
+        if not ok then data,reason=nil,'unavailable' end
+        if cfg.debug then
+            local row=data and data.rows[id]
+            local status=reason or (row==false and 'invalid-row' or 'no-row')
+            if row then
+                status=('attempts=%d kills=%d bestMs=%s'):format(row.attempts,row.kills,tostring(row.best))
+            end
+            log(('[Ink] record %s %s %s %s'):format(stage,id,data and data.key or '-',status))
+        end
+        return data
+    end
     local function voice(text)
         if not cfg.voice then return end
         serial=serial+1
@@ -213,16 +228,25 @@ function Bridge.new(env)
         if not num(own) or own<=0 then return reset() end
         local a,b=point(env.position,player),point(env.position,pet)
         local gap=a and b and math.sqrt((a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2)
-        local fight,boss,bossHP,focus=combatState(env,world,player,pet,friends)
+        local fight,boss,bossHP,focus,enemy=combatState(env,world,player,pet,friends)
+        local bossId
+        if enemy and cfg.bossHistory~=false then
+            -- 用蓝图类名，不用含实例编号的 Actor 名。保留 _P2 等不同记录的后缀。
+            local cls=U.className(enemy)
+            if cls then bossId=cls:match('^(BP_Monster_[%w_]+)_C$') end
+        end
         local phase=boss and 'boss' or fight and 'combat' or 'explore'
-        if cfg.debug and mode~=phase then log('[Ink] 状态 '..phase) end
+        if cfg.debug and mode~=phase then log('[Ink] 状态 '..phase..(boss and (' '..(bossId or 'no-id')) or '')) end
         if mode=='explore' and fight then
             local ask=self.ask; hush(); self.ask=ask
         end
         mode=phase
-        local say=mind:step({time=t,id=id,hp=ratio(own,read(env.maxHP,player)),
+        local playerKey=U.key(player)
+        if not playerKey then return reset() end
+        local say=mind:step({time=t,id=id..'/'..playerKey,hp=ratio(own,read(env.maxHP,player)),
             petHP=ratio(hp,read(env.maxHP,pet)),gap=gap,pos=a,ask=self.ask,
-            combat=fight,boss=boss,bossHP=bossHP,focus=focus})
+            combat=fight,boss=boss,bossHP=bossHP,focus=focus,bossId=bossId,
+            records=cfg.bossHistory~=false and snapshot or nil})
         self.ask=nil
         if say then
             local value=tostring(cfg.name)..'　'..say.text
@@ -258,7 +282,7 @@ function Bridge.new(env)
         bind(118,'Ctrl+F7',function() if self.alive and not self.muted then self.ask=true end end)
         bind(119,'Ctrl+F8',function() if self.alive then self.toggle=true end end)
     end
-    log('[Ink] 影随 v0.1.0 已启动，等候直接召唤的随从。')
+    log('[Ink] 影随 v0.2.0 已启动，等候直接召唤的随从。')
     return self
 end
 return Bridge

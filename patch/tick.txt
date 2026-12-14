@@ -1,4 +1,4 @@
-    -- InkCompanion v0.1.0 tick
+    -- InkCompanion v0.2.0 tick
     if self.inkTalk then
         observers.inkTalk = true
         step('inkTalk', function() self.inkTalk:tick(tickMembers) end)
